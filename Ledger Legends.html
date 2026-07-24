@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>Ledger Legends — AAT Practice</title>
+
+<!-- Makes "Add to Home Screen" open full-screen like a real app, no browser bar -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Ledger Legends" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#16233f" />
+
+<style>
+  html, body { margin: 0; padding: 0; background: #16233f; }
+  #root { min-height: 100vh; }
+</style>
+
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ---------------------------------------------------------------------------
+// Ledger Legends — an AAT Level 3 & 4 practice game.
+// You run a growing accounting practice. Clients bring real AAT-style
+// problems (journal entries, VAT, depreciation, ratios, costing, ethics...).
+// Solve them to earn XP and coins, level up your practice, and unlock
+// tougher Level 4 content as you go. Progress is saved automatically.
+// ---------------------------------------------------------------------------
+
+const SAVE_KEY = "ledger-legends-save-v1";
+
+const TITLES = [
+  "Junior Clerk",
+  "Trainee Bookkeeper",
+  "Assistant Accountant",
+  "AAT Technician",
+  "Management Accountant",
+  "Senior Associate",
+  "Reporting Specialist",
+  "Practice Supervisor",
+  "Associate Partner",
+  "Partner",
+];
+
+const UPGRADES = [
+  { id: "plant", label: "Office plant", cost: 20, emoji: "🪴" },
+  { id: "cabinet", label: "Filing cabinet", cost: 35, emoji: "🗄️" },
+  { id: "certificate", label: "AAT certificate", cost: 50, emoji: "📜" },
+  { id: "coffee", label: "Coffee machine", cost: 60, emoji: "☕" },
+  { id: "computer", label: "New computer", cost: 80, emoji: "🖥️" },
+  { id: "trophy", label: "Client of the Year", cost: 120, emoji: "🏆" },
+];
+
+const BROKE_MESSAGES = [
+  "Insufficient funds — and unlike the bank, I won't offer you an overdraft.",
+  "Your bank reconciliation would not balance after this purchase.",
+  "That's a going concern issue waiting to happen. Solve more clients first.",
+  "Debits must equal credits, and right now your cash account says no.",
+  "HMRC called. They want their VAT back, not your coins.",
+  "You've got champagne taste on a trial-balance budget.",
+  "This purchase has been queried and rejected by Internal Audit (you, with no coins).",
+  "Cash flow forecast says: not this month.",
+  "Even a favourable variance won't cover this one.",
+  "That would push your current ratio dangerously low. Earn more first.",
+];
+
+const CLIENT_NAMES = [
+  "Mrs. Okafor", "Mr. Patel", "Dave from the garage", "Linda @ Linda's Bakery",
+  "Tom Wren Ltd", "Ayesha's Boutique", "Mr. Kowalski", "Cedar & Co",
+  "Priya Traders", "Mo's Motors", "The Old Mill Café", "Fenwick Design Studio",
+  "Grace Osei", "Riverside Plumbing", "Yusuf Imports",
+];
+
+function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+function randChoice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function shuffle(arr) { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[a[i], a[j]] = [a[j], a[i]]; } return a; }
+function money(n) { return `£${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
+
+// Which topics belong to which real AAT unit, grouped by qualification level —
+// used for the exam breakdown section.
+const EXAM_STRUCTURE = [
+  {
+    exam: "AAT Level 3",
+    units: [
+      { unit: "Financial Accounting (L3)", topics: ["Double entry", "Depreciation", "Accruals & prepayments", "Irrecoverable debts"] },
+      { unit: "Tax Processes for Business (L3)", topics: ["VAT"] },
+      { unit: "Management Accounting: Costing (L3)", topics: ["Cost behaviour"] },
+      { unit: "Professional ethics (L3/L4)", topics: ["Ethics"] },
+    ],
+  },
+  {
+    exam: "AAT Level 4",
+    units: [
+      { unit: "Applied Management Accounting (L4)", topics: ["Break-even", "Costing methods", "Variance analysis"] },
+      { unit: "Drafting & Interpreting Financial Statements (L4)", topics: ["Ratio analysis"] },
+      { unit: "Internal Accounting Systems & Controls (L4)", topics: ["Bank reconciliation", "Control accounts"] },
+    ],
+  },
+];
+
+// Memory tips, funny real-life framing, and a real financial event for each topic.
+const TOPIC_TIPS = {
+  "Double entry": {
+    mnemonic: "DEAD CLIC — Debit: Expenses, Assets, Drawings. Credit: Liabilities, Income, Capital.",
+    funny: "Think of your banking app: money landing in your account feels like a debit to you (you're richer); money leaving feels like a credit out. Every transaction is two sides of one story.",
+    realWorld: "In 2002, WorldCom's accountants recorded $3.8bn of everyday running costs as if they were long-term assets, flattering profits and helping trigger one of the biggest bankruptcies in US history.",
+  },
+  "VAT": {
+    mnemonic: "VAT out (on sales) minus VAT in (on purchases) = what you owe HMRC. You're an unpaid tax collector for the government.",
+    funny: "At 20%, VAT is 1/6 of the price you actually paid, not 1/5 — that trips almost everyone up when working VAT out of a gross figure.",
+    realWorld: "'Carousel fraud' (Missing Trader Intra-Community fraud) cost the UK billions in the 2000s — criminals charged VAT on goods then vanished before paying HMRC, which is why cross-border VAT rules got so much stricter.",
+  },
+  "Depreciation": {
+    mnemonic: "SLICE it: Straight-Line = (Cost − residual value) ÷ Useful life — spread evenly, like slicing a cake into equal pieces.",
+    funny: "Your phone depreciates the same way your accounts do — worth less every year, even if it still works fine.",
+    realWorld: "Waste Management Inc. was caught by the SEC in the late 1990s for quietly stretching out the useful lives of its garbage trucks, shrinking the depreciation charge and inflating profits by over $1bn.",
+  },
+  "Accruals & prepayments": {
+    mnemonic: "Accrual = owe it, haven't paid — Add it in. Prepayment = paid it, haven't used it yet — Push it forward.",
+    funny: "Your annual gym membership is a textbook prepayment — you pay in January, but January's accounts should only feel 1/12th of the pain.",
+    realWorld: "Tesco's 2014 accounting scandal was essentially an accruals problem — booking £326m of supplier rebate income earlier than it should have, which flattered profits and led to an FCA fine and a share price collapse.",
+  },
+  "Irrecoverable debts": {
+    mnemonic: "Specific write-off = one named customer who won't pay. Allowance = a general safety cushion for debts you haven't identified yet.",
+    funny: "It's the accounting version of finally admitting your mate isn't paying you back for that takeaway from three years ago.",
+    realWorld: "Carillion collapsed in 2018 partly because it had been far too optimistic about money owed on its contracts — when the true scale of irrecoverable debt came out, it wiped the company out almost overnight.",
+  },
+  "Cost behaviour": {
+    mnemonic: "Fixed = doesn't care how busy you are (rent). Variable = moves with activity (ingredients). Semi-variable = a bit of both (line rental + call charges).",
+    funny: "A Netflix subscription is a fixed cost — doesn't matter if you watch one episode or forty. A takeaway order is variable — more people, more food, more cost.",
+    realWorld: "Budget airlines like Ryanair build their business model around cost behaviour — squeezing variable costs per flight while spreading fixed costs (planes, gates) across as many seats as possible.",
+  },
+  "Ethics": {
+    mnemonic: "The 5 principles: Integrity, Objectivity, Confidentiality, professional Competence & due care, Professional behaviour — try 'I Object, Can't Complain, Poorly Behaved.'",
+    funny: "If a scenario feels like a soap opera plot (secrets, favours, conflicts of interest), it's almost always an ethics question.",
+    realWorld: "Enron and its auditor Arthur Andersen are the case every accountant learns from — Andersen stayed too close to its client and failed to stay objective, and it cost the entire firm and 85,000 jobs worldwide.",
+  },
+  "Break-even": {
+    mnemonic: "Break-even units = Fixed costs ÷ Contribution per unit. No contribution, no covering your fixed costs.",
+    funny: "Think of a food truck: how many burgers before you've covered the van, the gas, and the pitch fee — every burger after that is pure profit.",
+    realWorld: "Airlines talk about 'break-even load factor' constantly — many need roughly 75-80% of seats filled on a flight just to cover costs, which is why empty seats worry airline finance teams.",
+  },
+  "Ratio analysis": {
+    mnemonic: "Liquidity ratios ask 'can you pay the milkman this week?' Gearing asks 'how much of the business belongs to the bank, not you?'",
+    funny: "A current ratio under 1 is basically your bank account the day before payday — technically fine long-term, terrifying right now.",
+    realWorld: "Carillion's liquidity ratios were deteriorating for years before its 2018 collapse — the warning signs were sitting in the numbers, which is why analysts obsess over ratio trends, not just one year's snapshot.",
+  },
+  "Bank reconciliation": {
+    mnemonic: "Unpresented cheque = money you've spent, the bank hasn't caught up. Outstanding lodgement = money you've banked, the bank hasn't caught up.",
+    funny: "It's the accounting equivalent of checking your banking app and thinking 'wait, why doesn't this match what I remember writing?'",
+    realWorld: "German payments company Wirecard claimed to have €1.9bn sitting in bank accounts in the Philippines. It didn't exist. When it was finally properly reconciled in 2020, the whole company collapsed within days.",
+  },
+  "Control accounts": {
+    mnemonic: "A control account is the bouncer at the door — it checks the total headcount (general ledger) matches the guest list (individual customer/supplier balances).",
+    funny: "Same principle as counting your savings pots and checking they add up to your total balance — if they don't, something's gone missing.",
+    realWorld: "UK bakery chain Patisserie Valerie collapsed into administration in 2019 after it emerged its cash position and internal controls had been falsified for years — a stark reminder of why control accounts matter.",
+  },
+  "Costing methods": {
+    mnemonic: "Marginal costing = only the meat in the burger (variable costs). Absorption costing = the whole meal deal (variable + a fair share of fixed overheads).",
+    funny: "Marginal costing is 'what does one more unit actually cost me right now' — the same question you ask yourself before saying yes to a 1am food delivery order.",
+    realWorld: "WorldCom's fraud (2002) worked in a similar spirit in reverse — treating everyday operating costs as if they were long-term assets to be spread out, rather than expensed immediately, hid $3.8bn of true costs from that year's results.",
+  },
+  "Variance analysis": {
+    mnemonic: "Favourable = better than budget (cost lower / profit higher). Adverse = worse than budget. Always compare to what should have happened, not last year.",
+    funny: "It's accounting for 'well that went better/worse than planned' — the same energy as checking your bank balance against your monthly budget spreadsheet.",
+    realWorld: "The 2012 London Olympics is a famous real-world variance story: the original bid budget was around £2.4bn, but the final cost came in closer to £9bn — one of the most-studied adverse budget variances in UK public spending.",
+  },
+};
+
+
+// Question generators. Each returns:
+// { tier, unit, topic, prompt, type: 'mc'|'numeric', options?, correctIndex?,
+//   correctValue?, tolerance?, suffix?, explanation }
+// ---------------------------------------------------------------------------
+
+const TXN_TEMPLATES = [
+  { text: (a) => `Bought office equipment for ${money(a)}, paid by bank transfer.`, dr: "Equipment", cr: "Bank" },
+  { text: (a) => `Received ${money(a)} by bank transfer from a credit customer.`, dr: "Bank", cr: "Trade receivables" },
+  { text: (a) => `Paid ${money(a)} to a credit supplier by bank transfer.`, dr: "Trade payables", cr: "Bank" },
+  { text: (a) => `The owner introduced ${money(a)} of additional capital by bank transfer.`, dr: "Bank", cr: "Capital" },
+  { text: (a) => `Sold goods for ${money(a)} on credit.`, dr: "Trade receivables", cr: "Sales" },
+  { text: (a) => `Paid rent of ${money(a)} by bank transfer.`, dr: "Rent expense", cr: "Bank" },
+];
+
+function genJournal() {
+  const t = randChoice(TXN_TEMPLATES);
+  const amt = randInt(4, 60) * 25;
+  const correct = `Dr ${t.dr} ${money(amt)}  /  Cr ${t.cr} ${money(amt)}`;
+  const wrongAccounts = ["Bank", "Capital", "Sales", "Trade receivables", "Trade payables", "Equipment", "Rent expense", "Drawings"].filter(a => a !== t.dr && a !== t.cr);
+  const distractors = new Set();
+  distractors.add(`Dr ${t.cr} ${money(amt)}  /  Cr ${t.dr} ${money(amt)}`); // reversed
+  while (distractors.size < 3) {
+    const wa = randChoice(wrongAccounts);
+    distractors.add(`Dr ${t.dr} ${money(amt)}  /  Cr ${wa} ${money(amt)}`);
+  }
+  const options = shuffle([correct, ...Array.from(distractors).slice(0, 3)]);
+  return {
+    tier: 1, unit: "Financial Accounting (L3)", topic: "Double entry",
+    prompt: t.text(amt), type: "mc", options, correctIndex: options.indexOf(correct),
+    explanation: `${t.dr} is where the value is received/increases; ${t.cr} is where it leaves/decreases.`,
+  };
+}
+
+function genVatNetToGross() {
+  const net = randInt(20, 400) * 5;
+  const vat = Math.round(net * 0.2 * 100) / 100;
+  return {
+    tier: 1, unit: "Tax Processes for Business (L3)", topic: "VAT",
+    prompt: `A sale has a net value of ${money(net)}. VAT is charged at the standard rate of 20%. How much VAT is due?`,
+    type: "numeric", correctValue: vat, tolerance: 0.5, suffix: "£",
+    explanation: `VAT = net × 20% = ${money(net)} × 0.20 = ${money(vat)}.`,
+  };
+}
+
+function genVatGrossToNet() {
+  const net = randInt(20, 400) * 5;
+  const gross = Math.round(net * 1.2 * 100) / 100;
+  return {
+    tier: 1, unit: "Tax Processes for Business (L3)", topic: "VAT",
+    prompt: `An invoice total (gross, including 20% VAT) is ${money(gross)}. What is the net (VAT-exclusive) value?`,
+    type: "numeric", correctValue: net, tolerance: 0.5, suffix: "£",
+    explanation: `Net = gross ÷ 1.2 = ${money(gross)} ÷ 1.2 = ${money(net)}.`,
+  };
+}
+
+function genDepreciation() {
+  const cost = randInt(4, 30) * 500;
+  const residual = randInt(0, 4) * 200;
+  const life = randInt(3, 8);
+  const dep = Math.round(((cost - residual) / life) * 100) / 100;
+  return {
+    tier: 1, unit: "Financial Accounting (L3)", topic: "Depreciation",
+    prompt: `A machine cost ${money(cost)}, has an estimated residual value of ${money(residual)}, and a useful life of ${life} years. Using the straight-line method, what is the annual depreciation charge?`,
+    type: "numeric", correctValue: dep, tolerance: 1, suffix: "£",
+    explanation: `Annual depreciation = (Cost − Residual value) ÷ Useful life = (${money(cost)} − ${money(residual)}) ÷ ${life} = ${money(dep)}.`,
+  };
+}
+
+function genAccrualPrepayment() {
+  const isAccrual = Math.random() < 0.5;
+  const amt = randInt(3, 20) * 25;
+  if (isAccrual) {
+    const options = shuffle([
+      `Increase expenses by ${money(amt)} and recognise a ${money(amt)} accrual (current liability)`,
+      `Decrease expenses by ${money(amt)} and recognise a ${money(amt)} prepayment (current asset)`,
+      `Increase expenses by ${money(amt)} and reduce cash by ${money(amt)}`,
+      `No adjustment needed until the invoice is received`,
+    ]);
+    return {
+      tier: 1, unit: "Financial Accounting (L3)", topic: "Accruals & prepayments",
+      prompt: `At the year end, a business has used ${money(amt)} of electricity that has not yet been invoiced. How should this be treated?`,
+      type: "mc", options, correctIndex: options.indexOf(`Increase expenses by ${money(amt)} and recognise a ${money(amt)} accrual (current liability)`),
+      explanation: "Costs incurred but not yet invoiced are accrued: the expense is recognised now, with a matching current liability.",
+    };
+  }
+  const options = shuffle([
+    `Reduce this year's expense by ${money(amt)} and recognise a ${money(amt)} prepayment (current asset)`,
+    `Increase this year's expense by ${money(amt)} and recognise a ${money(amt)} accrual`,
+    `Recognise the full ${money(amt)} as income`,
+    `No adjustment needed, the cash payment is enough`,
+  ]);
+  return {
+    tier: 1, unit: "Financial Accounting (L3)", topic: "Accruals & prepayments",
+    prompt: `A business paid ${money(amt)} in December for insurance covering next year. How should this be treated at the year end?`,
+    type: "mc", options, correctIndex: options.indexOf(`Reduce this year's expense by ${money(amt)} and recognise a ${money(amt)} prepayment (current asset)`),
+    explanation: "Payments made in advance for future periods are prepayments: they're removed from this year's expense and shown as a current asset.",
+  };
+}
+
+function genBadDebt() {
+  const amt = randInt(3, 30) * 20;
+  const options = shuffle([
+    `Dr Irrecoverable debts expense ${money(amt)}  /  Cr Trade receivables ${money(amt)}`,
+    `Dr Trade receivables ${money(amt)}  /  Cr Irrecoverable debts expense ${money(amt)}`,
+    `Dr Bank ${money(amt)}  /  Cr Trade receivables ${money(amt)}`,
+    `Dr Irrecoverable debts expense ${money(amt)}  /  Cr Bank ${money(amt)}`,
+  ]);
+  return {
+    tier: 1, unit: "Financial Accounting (L3)", topic: "Irrecoverable debts",
+    prompt: `A customer owing ${money(amt)} has gone into liquidation and will never pay. What is the correct journal to write off this debt?`,
+    type: "mc", options, correctIndex: options.indexOf(`Dr Irrecoverable debts expense ${money(amt)}  /  Cr Trade receivables ${money(amt)}`),
+    explanation: "Writing off a debt removes it from receivables (credit) and recognises the loss as an expense (debit).",
+  };
+}
+
+const COST_ITEMS = [
+  { name: "Factory building rent", answer: "Fixed" },
+  { name: "Direct materials used in production", answer: "Variable" },
+  { name: "Sales commission (5% of revenue)", answer: "Variable" },
+  { name: "Production supervisor's salary", answer: "Fixed" },
+  { name: "Telephone line rental plus per-minute call charges", answer: "Semi-variable" },
+  { name: "Straight-line depreciation of machinery", answer: "Fixed" },
+  { name: "Piece-rate wages paid per unit produced", answer: "Variable" },
+  { name: "Machine hire: fixed weekly fee plus a charge per hour used", answer: "Semi-variable" },
+];
+
+function genCostClassification() {
+  const item = randChoice(COST_ITEMS);
+  const options = shuffle(["Fixed", "Variable", "Semi-variable"]);
+  return {
+    tier: 1, unit: "Management Accounting: Costing (L3)", topic: "Cost behaviour",
+    prompt: `How would you classify this cost: "${item.name}"?`,
+    type: "mc", options, correctIndex: options.indexOf(item.answer),
+    explanation: `This cost is ${item.answer.toLowerCase()} because ${item.answer === "Fixed" ? "it doesn't change with the level of activity in the short term." : item.answer === "Variable" ? "it moves directly in line with the level of activity." : "part of it stays the same regardless of activity, and part of it changes with activity."}`,
+  };
+}
+
+const ETHICS_SCENARIOS = [
+  { text: "A client asks you to backdate an invoice so this year's figures look better.", answer: "Integrity" },
+  { text: "You're asked to review accounts prepared by your close friend.", answer: "Objectivity" },
+  { text: "You take on a complex tax return outside your area of expertise, without seeking help.", answer: "Professional competence and due care" },
+  { text: "You mention a client's financial troubles to a friend at a party.", answer: "Confidentiality" },
+  { text: "You're seen behaving unprofessionally on social media, reflecting badly on your firm.", answer: "Professional behaviour" },
+];
+
+function genEthics() {
+  const s = randChoice(ETHICS_SCENARIOS);
+  const options = shuffle(["Integrity", "Objectivity", "Professional competence and due care", "Confidentiality", "Professional behaviour"]);
+  return {
+    tier: 1, unit: "Professional ethics (L3/L4)", topic: "Ethics",
+    prompt: `${s.text} Which fundamental ethical principle is most at risk here?`,
+    type: "mc", options, correctIndex: options.indexOf(s.answer),
+    explanation: `This scenario centres on ${s.answer}.`,
+  };
+}
+
+function genBreakEven() {
+  const fc = randInt(10, 60) * 100;
+  const sp = randInt(15, 60);
+  const vc = randInt(5, sp - 5);
+  const contribution = sp - vc;
+  const beUnits = Math.ceil(fc / contribution);
+  return {
+    tier: 2, unit: "Applied Management Accounting (L4)", topic: "Break-even",
+    prompt: `Fixed costs are ${money(fc)} per month. Each unit sells for £${sp} and has a variable cost of £${vc}. How many units must be sold each month to break even? (round up to the nearest whole unit)`,
+    type: "numeric", correctValue: beUnits, tolerance: 0, suffix: "units",
+    explanation: `Contribution per unit = £${sp} − £${vc} = £${contribution}. Break-even = Fixed costs ÷ Contribution = ${money(fc)} ÷ £${contribution} = ${beUnits} units.`,
+  };
+}
+
+function genGrossMargin() {
+  const revenue = randInt(20, 200) * 100;
+  const gp = Math.round(revenue * (randInt(20, 55) / 100));
+  const margin = Math.round((gp / revenue) * 1000) / 10;
+  return {
+    tier: 2, unit: "Drafting & Interpreting Financial Statements (L4)", topic: "Ratio analysis",
+    prompt: `Revenue is ${money(revenue)} and gross profit is ${money(gp)}. What is the gross profit margin, as a percentage to 1 decimal place?`,
+    type: "numeric", correctValue: margin, tolerance: 0.2, suffix: "%",
+    explanation: `Gross profit margin = (Gross profit ÷ Revenue) × 100 = (${money(gp)} ÷ ${money(revenue)}) × 100 = ${margin}%.`,
+  };
+}
+
+function genCurrentRatio() {
+  const ca = randInt(20, 150) * 100;
+  const cl = randInt(15, 120) * 100;
+  const ratio = Math.round((ca / cl) * 100) / 100;
+  return {
+    tier: 2, unit: "Drafting & Interpreting Financial Statements (L4)", topic: "Ratio analysis",
+    prompt: `Current assets are ${money(ca)} and current liabilities are ${money(cl)}. What is the current ratio, expressed as X:1 (X to 2 decimal places)?`,
+    type: "numeric", correctValue: ratio, tolerance: 0.03, suffix: ":1",
+    explanation: `Current ratio = Current assets ÷ Current liabilities = ${money(ca)} ÷ ${money(cl)} = ${ratio}:1.`,
+  };
+}
+
+function genQuickRatio() {
+  const ca = randInt(30, 150) * 100;
+  const inv = randInt(5, Math.max(6, Math.floor(ca / 100) - 5)) * 100;
+  const cl = randInt(15, 100) * 100;
+  const ratio = Math.round(((ca - inv) / cl) * 100) / 100;
+  return {
+    tier: 2, unit: "Drafting & Interpreting Financial Statements (L4)", topic: "Ratio analysis",
+    prompt: `Current assets are ${money(ca)}, of which ${money(inv)} is inventory. Current liabilities are ${money(cl)}. What is the quick (acid test) ratio, X:1 to 2 decimal places?`,
+    type: "numeric", correctValue: ratio, tolerance: 0.03, suffix: ":1",
+    explanation: `Quick ratio = (Current assets − Inventory) ÷ Current liabilities = (${money(ca)} − ${money(inv)}) ÷ ${money(cl)} = ${ratio}:1.`,
+  };
+}
+
+function genGearing() {
+  const debt = randInt(10, 100) * 1000;
+  const equity = randInt(10, 150) * 1000;
+  const gearing = Math.round((debt / (debt + equity)) * 1000) / 10;
+  return {
+    tier: 2, unit: "Drafting & Interpreting Financial Statements (L4)", topic: "Ratio analysis",
+    prompt: `Non-current (long-term) liabilities are ${money(debt)} and total equity is ${money(equity)}. What is the gearing ratio, as a percentage to 1 decimal place?`,
+    type: "numeric", correctValue: gearing, tolerance: 0.3, suffix: "%",
+    explanation: `Gearing = Non-current liabilities ÷ (Non-current liabilities + Equity) × 100 = ${money(debt)} ÷ (${money(debt)} + ${money(equity)}) × 100 = ${gearing}%.`,
+  };
+}
+
+function genBankRec() {
+  const scenarios = [
+    { text: "A cheque paid to a supplier is recorded in the cash book but hasn't yet cleared on the bank statement.", answer: "Unpresented cheque" },
+    { text: "A customer paid directly into the bank account by transfer, but it hasn't yet been entered in the cash book.", answer: "Bank receipt not yet recorded in the cash book" },
+    { text: "A standing order for a subscription was paid by the bank but never entered in the cash book.", answer: "Standing order not recorded in the cash book" },
+    { text: "Money paid into the bank hasn't yet been credited by the bank, even though it's in the cash book.", answer: "Outstanding lodgement" },
+  ];
+  const s = randChoice(scenarios);
+  const others = scenarios.filter(x => x.answer !== s.answer).map(x => x.answer);
+  const options = shuffle([s.answer, ...shuffle(others).slice(0, 3)]);
+  return {
+    tier: 2, unit: "Internal Accounting Systems & Controls (L4)", topic: "Bank reconciliation",
+    prompt: `${s.text} What is this difference called?`,
+    type: "mc", options, correctIndex: options.indexOf(s.answer),
+    explanation: `This is a classic timing difference: ${s.answer.toLowerCase()}.`,
+  };
+}
+
+function genControlAccount() {
+  const options = shuffle([
+    "To act as a summary check that individual sales ledger balances agree with the general ledger total",
+    "To record each customer's personal transactions in full detail",
+    "To calculate VAT owed to HMRC",
+    "To replace the need for individual customer accounts entirely",
+  ]);
+  return {
+    tier: 2, unit: "Internal Accounting Systems & Controls (L4)", topic: "Control accounts",
+    prompt: "What is the main purpose of a trade receivables control account?",
+    type: "mc", options, correctIndex: options.indexOf("To act as a summary check that individual sales ledger balances agree with the general ledger total"),
+    explanation: "A control account totals all individual receivables balances, acting as an arithmetic check and fraud/error safeguard.",
+  };
+}
+
+function genMarginalAbsorption() {
+  const options = shuffle([
+    "Fixed production overheads",
+    "Direct materials",
+    "Direct labour",
+    "Variable production overheads",
+  ]);
+  return {
+    tier: 2, unit: "Applied Management Accounting (L4)", topic: "Costing methods",
+    prompt: "Under marginal costing, which of the following is treated as a period cost rather than absorbed into the cost of each unit?",
+    type: "mc", options, correctIndex: options.indexOf("Fixed production overheads"),
+    explanation: "Marginal costing charges fixed production overheads in full to the period; only variable costs are included in unit cost.",
+  };
+}
+
+function genVariance() {
+  const budget = randInt(20, 100) * 100;
+  const actual = budget + randChoice([-1, 1]) * randInt(2, 15) * 50;
+  const diff = Math.abs(budget - actual);
+  const isFavourable = actual < budget; // for a cost, spending less than budget is favourable
+  const correct = `${money(diff)} ${isFavourable ? "Favourable" : "Adverse"}`;
+  const options = shuffle([
+    correct,
+    `${money(diff)} ${isFavourable ? "Adverse" : "Favourable"}`,
+    `${money(diff / 2)} ${isFavourable ? "Favourable" : "Adverse"}`,
+    `${money(budget + actual)} ${isFavourable ? "Favourable" : "Adverse"}`,
+  ]);
+  return {
+    tier: 2, unit: "Applied Management Accounting (L4)", topic: "Variance analysis",
+    prompt: `Budgeted cost for the month was ${money(budget)}. Actual cost was ${money(actual)}. What is the variance, and is it favourable or adverse?`,
+    type: "mc", options, correctIndex: options.indexOf(correct),
+    explanation: `Variance = |Budget − Actual| = ${money(diff)}. Since actual cost was ${isFavourable ? "lower" : "higher"} than budget, this is ${isFavourable ? "favourable" : "adverse"}.`,
+  };
+}
+
+const TIER1_GENERATORS = [genJournal, genVatNetToGross, genVatGrossToNet, genDepreciation, genAccrualPrepayment, genBadDebt, genCostClassification, genEthics];
+const TIER2_GENERATORS = [genBreakEven, genGrossMargin, genCurrentRatio, genQuickRatio, genGearing, genBankRec, genControlAccount, genMarginalAbsorption, genVariance];
+
+function generateQuestion(tier2Unlocked) {
+  const useTier2 = tier2Unlocked && Math.random() < 0.5;
+  const pool = useTier2 ? TIER2_GENERATORS : TIER1_GENERATORS;
+  return randChoice(pool)();
+}
+
+// ---------------------------------------------------------------------------
+// Sound (tiny Web Audio beeps, no external files)
+// ---------------------------------------------------------------------------
+function useBeep() {
+  const ctxRef = useRef(null);
+  const play = useCallback((type) => {
+    try {
+      if (!ctxRef.current) ctxRef.current = new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = ctxRef.current;
+      const notes = type === "correct" ? [523.25, 659.25, 783.99] : type === "levelup" ? [523.25, 659.25, 783.99, 1046.5] : [220, 174.6];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + i * 0.09;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.24);
+      });
+    } catch (e) { /* audio not available, ignore */ }
+  }, []);
+  return play;
+}
+
+// ---------------------------------------------------------------------------
+// Storage: uses Claude's artifact storage when available (e.g. previewing
+// here in chat), and automatically falls back to the browser's own
+// localStorage once this file is hosted on its own as a real app/PWA —
+// so saving works in both places without any changes needed.
+// Note: localStorage is per-device/per-browser only, it won't sync between
+// your phone and a laptop the way the in-preview storage can.
+// ---------------------------------------------------------------------------
+async function storageGet(key) {
+  if (typeof window !== "undefined" && window.storage && typeof window.storage.get === "function") {
+    try {
+      const res = await window.storage.get(key, false);
+      return res ? res.value : null;
+    } catch (e) {
+      return null; // key just doesn't exist yet
+    }
+  }
+  try { return window.localStorage.getItem(key); } catch (e) { return null; }
+}
+
+async function storageSet(key, value) {
+  if (typeof window !== "undefined" && window.storage && typeof window.storage.set === "function") {
+    try { await window.storage.set(key, value, false); return true; } catch (e) { /* fall through */ }
+  }
+  try { window.localStorage.setItem(key, value); return true; } catch (e) { return false; }
+}
+
+function vibrate(pattern) {
+  try { if (navigator && navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* not supported */ }
+}
+
+// ---------------------------------------------------------------------------
+// Main component
+// ---------------------------------------------------------------------------
+
+function LedgerLegends() {
+  const [loaded, setLoaded] = useState(false);
+  const [level, setLevel] = useState(1);
+  const [xp, setXp] = useState(0);
+  const [coins, setCoins] = useState(15);
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [answered, setAnswered] = useState(0);
+  const [correctCount, setCorrectCount] = useState(0);
+  const [owned, setOwned] = useState([]);
+  const [log, setLog] = useState([]);
+  const [soundOn, setSoundOn] = useState(true);
+  const [topicStats, setTopicStats] = useState({}); // { [topic]: { correct, total } }
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  const [showTips, setShowTips] = useState(true);
+
+  const [client, setClient] = useState(randChoice(CLIENT_NAMES));
+  const [question, setQuestion] = useState(null);
+  const [answerState, setAnswerState] = useState("answering"); // answering | correct | incorrect
+  const [selected, setSelected] = useState(null);
+  const [numericInput, setNumericInput] = useState("");
+  const [showLevelUp, setShowLevelUp] = useState(false);
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+  const [view, setView] = useState("menu"); // menu | game | notes | settings
+  const [notes, setNotes] = useState("");
+  const [numericError, setNumericError] = useState(false);
+  const notesSaveTimer = useRef(null);
+
+  const beep = useBeep();
+  const tier2Unlocked = level >= 4;
+
+  const xpToNext = 100 + (level - 1) * 55;
+
+  // load save
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await storageGet(SAVE_KEY);
+        if (raw) {
+          const d = JSON.parse(raw);
+          setLevel(d.level ?? 1);
+          setXp(d.xp ?? 0);
+          setCoins(d.coins ?? 15);
+          setBestStreak(d.bestStreak ?? 0);
+          setAnswered(d.answered ?? 0);
+          setCorrectCount(d.correctCount ?? 0);
+          setOwned(d.owned ?? []);
+          setTopicStats(d.topicStats ?? {});
+          setNotes(d.notes ?? "");
+        }
+      } catch (e) { /* no save yet */ }
+      setLoaded(true);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!question) setQuestion(generateQuestion(tier2Unlocked));
+  }, []); // eslint-disable-line
+
+  useEffect(() => {
+    if (!loaded) return;
+    storageSet(SAVE_KEY, JSON.stringify({ level, xp, coins, bestStreak, answered, correctCount, owned, topicStats, notes }));
+  }, [loaded, level, xp, coins, bestStreak, answered, correctCount, owned, topicStats, notes]);
+
+  function addLog(entry) {
+    setLog((prev) => [entry, ...prev].slice(0, 8));
+  }
+
+  function grantRewards(isCorrect, tier) {
+    setAnswered((a) => a + 1);
+    setTopicStats((prev) => {
+      const cur = prev[question.topic] || { correct: 0, total: 0 };
+      return { ...prev, [question.topic]: { correct: cur.correct + (isCorrect ? 1 : 0), total: cur.total + 1 } };
+    });
+    if (isCorrect) {
+      const newStreak = streak + 1;
+      setStreak(newStreak);
+      setBestStreak((b) => Math.max(b, newStreak));
+      setCorrectCount((c) => c + 1);
+      const gainedXp = 15 + (tier === 2 ? 10 : 0) + Math.min(newStreak * 2, 20);
+      const gainedCoins = tier === 2 ? 8 : 5;
+      setCoins((c) => c + gainedCoins);
+      let newXp = xp + gainedXp;
+      let newLevel = level;
+      let leveled = false;
+      while (newXp >= (100 + (newLevel - 1) * 55)) {
+        newXp -= (100 + (newLevel - 1) * 55);
+        newLevel += 1;
+        leveled = true;
+      }
+      setXp(newXp);
+      if (leveled) {
+        setLevel(newLevel);
+        setShowLevelUp(true);
+        beep("levelup");
+        setTimeout(() => setShowLevelUp(false), 2200);
+      } else {
+        beep("correct");
+      }
+      addLog({ client, topic: question.topic, ok: true });
+    } else {
+      setStreak(0);
+      setCoins((c) => c + 1);
+      beep("wrong");
+      addLog({ client, topic: question.topic, ok: false });
+    }
+  }
+
+  function submitMc(idx) {
+    if (answerState !== "answering") return;
+    setSelected(idx);
+    const isCorrect = idx === question.correctIndex;
+    setAnswerState(isCorrect ? "correct" : "incorrect");
+    vibrate(isCorrect ? 40 : [30, 40, 30]);
+    grantRewards(isCorrect, question.tier);
+  }
+
+  function submitNumeric() {
+    if (answerState !== "answering") return;
+    if (numericInput.trim() === "" || Number.isNaN(parseFloat(numericInput))) {
+      setNumericError(true);
+      vibrate([20, 30, 20]);
+      setTimeout(() => setNumericError(false), 1600);
+      return;
+    }
+    const val = parseFloat(numericInput);
+    const isCorrect = Math.abs(val - question.correctValue) <= (question.tolerance ?? 0);
+    setAnswerState(isCorrect ? "correct" : "incorrect");
+    vibrate(isCorrect ? 40 : [30, 40, 30]);
+    grantRewards(isCorrect, question.tier);
+  }
+
+  function handleNotesChange(text) {
+    setNotes(text);
+  }
+
+  function nextClient() {
+    setClient(randChoice(CLIENT_NAMES));
+    setQuestion(generateQuestion(tier2Unlocked));
+    setAnswerState("answering");
+    setSelected(null);
+    setNumericInput("");
+  }
+
+  function buyUpgrade(u) {
+    if (owned.includes(u.id)) return;
+    if (coins < u.cost) {
+      clearTimeout(toastTimerRef.current);
+      setToast(randChoice(BROKE_MESSAGES));
+      toastTimerRef.current = setTimeout(() => setToast(null), 2600);
+      beep("wrong");
+      return;
+    }
+    setCoins((c) => c - u.cost);
+    setOwned((o) => [...o, u.id]);
+  }
+
+  function resetProgress() {
+    if (!window.confirm("Reset all progress? This can't be undone.")) return;
+    setLevel(1); setXp(0); setCoins(15); setStreak(0); setBestStreak(0);
+    setAnswered(0); setCorrectCount(0); setOwned([]); setLog([]); setTopicStats({});
+    nextClient();
+  }
+
+  const title = TITLES[Math.min(level - 1, TITLES.length - 1)];
+  const accuracy = answered > 0 ? Math.round((correctCount / answered) * 100) : 0;
+
+  const attemptedTopics = Object.entries(topicStats)
+    .map(([topic, s]) => ({ topic, ...s, pct: Math.round((s.correct / s.total) * 100) }))
+    .filter((t) => t.total > 0);
+  const weakTopics = [...attemptedTopics].sort((a, b) => a.pct - b.pct || b.total - a.total).slice(0, 4);
+
+  return (
+    <div className="ll-root">
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap');
+
+        .ll-root {
+          --ink: #16233f;
+          --ink-2: #1f2f52;
+          --parchment: #f2e9d3;
+          --parchment-2: #e8dcbd;
+          --brass: #c9a227;
+          --brass-2: #e2c458;
+          --stamp-green: #2f6b3f;
+          --stamp-red: #9c3b31;
+          font-family: 'Inter', sans-serif;
+          background: radial-gradient(ellipse at top, #1c2c4d 0%, var(--ink) 55%, #0f1730 100%);
+          min-height: 100vh;
+          color: var(--parchment);
+          padding: 20px 14px 60px;
+          box-sizing: border-box;
+        }
+        .ll-root * { box-sizing: border-box; }
+        .ll-wrap { max-width: 640px; margin: 0 auto; }
+
+        .ll-header {
+          display: flex; align-items: center; justify-content: space-between;
+          margin-bottom: 14px; gap: 10px; flex-wrap: wrap;
+        }
+        .ll-brand {
+          font-family: 'Fraunces', serif; font-weight: 700; font-size: 26px;
+          letter-spacing: 0.3px; color: var(--brass-2);
+        }
+        .ll-brand span { color: var(--parchment); font-weight: 500; font-size: 14px; display:block; letter-spacing: 1.5px; text-transform: uppercase; opacity: 0.65; }
+        .ll-sound-btn {
+          background: rgba(255,255,255,0.06); border: 1px solid rgba(201,162,39,0.35);
+          color: var(--parchment); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px;
+        }
+
+        .ll-statbar {
+          display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+          background: rgba(255,255,255,0.04); border: 1px solid rgba(201,162,39,0.25);
+          border-radius: 12px; padding: 12px; margin-bottom: 14px;
+        }
+        .ll-stat { text-align: center; }
+        .ll-stat-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.6; margin-bottom: 3px; }
+        .ll-stat-value { font-family: 'IBM Plex Mono', monospace; font-weight: 600; font-size: 16px; color: var(--brass-2); }
+
+        .ll-xpbar-row { display:flex; align-items:center; gap: 10px; margin-bottom: 16px; }
+        .ll-title { font-family: 'Fraunces', serif; font-weight: 600; font-size: 15px; color: var(--parchment); white-space: nowrap; }
+        .ll-xpbar-track { flex: 1; height: 10px; border-radius: 6px; background: rgba(255,255,255,0.08); overflow: hidden; border: 1px solid rgba(201,162,39,0.3); }
+        .ll-xpbar-fill { height: 100%; background: linear-gradient(90deg, var(--brass), var(--brass-2)); transition: width 0.4s ease; }
+        .ll-xp-text { font-family: 'IBM Plex Mono', monospace; font-size: 11px; opacity: 0.7; white-space: nowrap; }
+
+        .ll-card {
+          background: linear-gradient(180deg, var(--parchment) 0%, var(--parchment-2) 100%);
+          color: var(--ink); border-radius: 14px; padding: 20px;
+          box-shadow: 0 10px 30px rgba(0,0,0,0.35); position: relative; overflow: hidden;
+          border: 1px solid rgba(0,0,0,0.08);
+        }
+        .ll-client-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+        .ll-client-name { font-family: 'Fraunces', serif; font-weight: 700; font-size: 19px; }
+        .ll-unit-tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px; background: rgba(22,35,63,0.08); padding: 3px 8px; border-radius: 20px; font-weight: 600; color: var(--ink-2); }
+        .ll-topic { font-size: 12px; opacity: 0.55; margin-bottom: 14px; font-weight: 600; letter-spacing: 0.3px; }
+        .ll-prompt { font-size: 16px; line-height: 1.5; margin-bottom: 18px; font-weight: 500; }
+
+        .ll-options { display: flex; flex-direction: column; gap: 9px; }
+        .ll-option {
+          text-align: left; padding: 12px 14px; border-radius: 9px; border: 1.5px solid rgba(22,35,63,0.18);
+          background: rgba(255,255,255,0.55); cursor: pointer; font-family: 'IBM Plex Mono', monospace;
+          font-size: 13.5px; color: var(--ink); transition: all 0.15s ease;
+        }
+        .ll-option:hover:not(:disabled) { border-color: var(--brass); background: rgba(255,255,255,0.85); }
+        .ll-option:disabled { cursor: default; }
+        .ll-option.correct { background: rgba(47,107,63,0.15); border-color: var(--stamp-green); font-weight: 600; }
+        .ll-option.incorrect { background: rgba(156,59,49,0.15); border-color: var(--stamp-red); }
+
+        .ll-numeric-row { display: flex; gap: 10px; align-items: center; }
+        .ll-numeric-input {
+          flex: 1; padding: 11px 14px; border-radius: 9px; border: 1.5px solid rgba(22,35,63,0.25);
+          font-family: 'IBM Plex Mono', monospace; font-size: 16px; background: rgba(255,255,255,0.7);
+        }
+        .ll-numeric-suffix { font-family: 'IBM Plex Mono', monospace; font-weight: 600; opacity: 0.6; }
+        .ll-submit-btn {
+          background: var(--ink); color: var(--brass-2); border: none; border-radius: 9px;
+          padding: 11px 18px; font-weight: 600; cursor: pointer; font-family: 'Inter', sans-serif;
+        }
+        .ll-submit-btn:disabled { opacity: 0.4; cursor: default; }
+        .ll-field-error { color: var(--stamp-red); font-size: 12px; font-weight: 600; margin-top: 7px; }
+        @keyframes ll-shake-kf { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
+        .ll-shake { animation: ll-shake-kf 0.5s; border-color: var(--stamp-red) !important; }
+
+        .ll-explain { margin-top: 14px; font-size: 13.5px; line-height: 1.5; opacity: 0.85; padding-top: 12px; border-top: 1px dashed rgba(22,35,63,0.2); }
+        .ll-next-btn {
+          margin-top: 16px; width: 100%; padding: 13px; border-radius: 9px; border: none;
+          background: var(--ink); color: var(--brass-2); font-weight: 700; cursor: pointer; font-size: 14.5px;
+          font-family: 'Fraunces', serif; letter-spacing: 0.3px;
+        }
+
+        .ll-stamp {
+          position: absolute; top: 14px; right: 14px; font-family: 'Fraunces', serif; font-weight: 700;
+          font-size: 15px; padding: 5px 12px; border-radius: 3px; border: 2.5px solid;
+          transform: rotate(8deg); letter-spacing: 1.5px; text-transform: uppercase;
+          animation: ll-stamp-in 0.35s cubic-bezier(0.2, 1.4, 0.5, 1);
+        }
+        .ll-stamp.correct { color: var(--stamp-green); border-color: var(--stamp-green); }
+        .ll-stamp.incorrect { color: var(--stamp-red); border-color: var(--stamp-red); }
+        @keyframes ll-stamp-in { from { opacity: 0; transform: rotate(8deg) scale(2.2); } to { opacity: 1; transform: rotate(8deg) scale(1); } }
+
+        .ll-log {
+          margin-top: 16px; background: rgba(255,255,255,0.04); border: 1px solid rgba(201,162,39,0.2);
+          border-radius: 12px; padding: 12px 14px;
+        }
+        .ll-log-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.55; margin-bottom: 8px; }
+        .ll-log-row { display: flex; justify-content: space-between; font-family: 'IBM Plex Mono', monospace; font-size: 12px; padding: 4px 0; border-bottom: 1px dashed rgba(255,255,255,0.08); }
+        .ll-log-row:last-child { border-bottom: none; }
+        .ll-log-ok { color: #7fd99a; }
+        .ll-log-bad { color: #e08b7d; }
+
+        .ll-section {
+          margin-top: 16px; background: rgba(255,255,255,0.04); border: 1px solid rgba(201,162,39,0.2);
+          border-radius: 12px; overflow: hidden;
+        }
+        .ll-section-header {
+          width: 100%; display: flex; justify-content: space-between; align-items: center;
+          background: none; border: none; color: var(--brass-2); font-family: 'Fraunces', serif;
+          font-weight: 600; font-size: 14px; padding: 13px 14px; cursor: pointer; text-align: left;
+        }
+        .ll-chevron { opacity: 0.6; font-size: 12px; }
+        .ll-section-body { padding: 0 14px 14px; }
+
+        .ll-tip-card {
+          background: rgba(255,255,255,0.05); border: 1px solid rgba(201,162,39,0.18);
+          border-radius: 10px; padding: 12px 13px; margin-bottom: 10px;
+        }
+        .ll-tip-card:last-child { margin-bottom: 0; }
+        .ll-tip-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+        .ll-tip-topic { font-weight: 700; font-size: 13.5px; color: var(--parchment); }
+        .ll-tip-pct { font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 600; }
+        .ll-tip-pct.low { color: #e08b7d; }
+        .ll-tip-pct.mid { color: var(--brass-2); }
+        .ll-tip-pct.high { color: #7fd99a; }
+        .ll-tip-line { font-size: 12.5px; line-height: 1.5; opacity: 0.88; margin-bottom: 6px; }
+        .ll-tip-line:last-child { margin-bottom: 0; }
+        .ll-tip-line b { color: var(--brass-2); font-weight: 600; }
+
+        .ll-exam-block { margin-bottom: 16px; }
+        .ll-exam-block:last-child { margin-bottom: 0; }
+        .ll-exam-title { font-family: 'Fraunces', serif; font-weight: 700; font-size: 15px; color: var(--brass-2); margin-bottom: 8px; }
+        .ll-unit-block { margin-bottom: 10px; }
+        .ll-unit-name { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.6; margin-bottom: 5px; font-weight: 600; }
+        .ll-breakdown-row { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; padding: 5px 0; gap: 10px; }
+        .ll-breakdown-right { display: flex; align-items: center; gap: 8px; }
+        .ll-breakdown-bar-track { width: 60px; height: 6px; border-radius: 4px; background: rgba(255,255,255,0.1); overflow: hidden; display: inline-block; }
+        .ll-breakdown-bar-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--brass), var(--brass-2)); }
+        .ll-breakdown-pct { font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; opacity: 0.8; white-space: nowrap; }
+
+        .ll-office {
+          margin-top: 16px; background: rgba(255,255,255,0.04); border: 1px solid rgba(201,162,39,0.2);
+          border-radius: 12px; padding: 14px;
+        }
+        .ll-office-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.55; margin-bottom: 10px; }
+        .ll-office-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .ll-office-item {
+          display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px;
+          border-radius: 9px; border: 1px solid rgba(201,162,39,0.25); background: rgba(255,255,255,0.03);
+          cursor: pointer; font-size: 11px; text-align: center;
+        }
+        .ll-office-item.owned { border-color: var(--brass); background: rgba(201,162,39,0.12); }
+        .ll-office-item:disabled, .ll-office-item.locked { opacity: 0.45; cursor: default; }
+        .ll-office-emoji { font-size: 22px; }
+
+        .ll-levelup {
+          position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center;
+          background: rgba(15, 20, 40, 0.55); z-index: 50; animation: ll-fade 0.25s ease;
+        }
+        .ll-levelup-card {
+          background: linear-gradient(180deg, var(--parchment), var(--parchment-2)); color: var(--ink);
+          padding: 28px 34px; border-radius: 16px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+          border: 2px solid var(--brass);
+        }
+        .ll-levelup-card h2 { font-family: 'Fraunces', serif; font-size: 26px; margin: 6px 0 2px; }
+        @keyframes ll-fade { from { opacity: 0; } to { opacity: 1; } }
+
+        .ll-toast {
+          position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+          background: var(--ink); color: var(--brass-2); border: 1px solid var(--brass);
+          padding: 12px 18px; border-radius: 10px; font-size: 13.5px; font-weight: 600;
+          max-width: 88%; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+          z-index: 60; animation: ll-toast-in 0.25s ease;
+        }
+        @keyframes ll-toast-in { from { opacity: 0; transform: translateX(-50%) translateY(10px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+
+        .ll-header-actions { display: flex; gap: 8px; align-items: center; }
+        .ll-nav-btn {
+          background: rgba(255,255,255,0.06); border: 1px solid rgba(201,162,39,0.35);
+          color: var(--parchment); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px;
+        }
+
+        .ll-menu-screen { display: flex; flex-direction: column; gap: 12px; padding: 10px 4px 30px; }
+        .ll-menu-hero { text-align: center; margin: 18px 0 10px; }
+        .ll-menu-hero-emoji { font-size: 44px; margin-bottom: 6px; }
+        .ll-menu-title { font-family: 'Fraunces', serif; font-weight: 700; font-size: 24px; color: var(--brass-2); }
+        .ll-menu-tagline { font-family: 'IBM Plex Mono', monospace; font-size: 12px; opacity: 0.7; margin-top: 6px; }
+        .ll-menu-btn {
+          width: 100%; padding: 15px; border-radius: 12px; border: 1.5px solid rgba(201,162,39,0.35);
+          background: rgba(255,255,255,0.05); color: var(--parchment); font-family: 'Fraunces', serif;
+          font-weight: 600; font-size: 15px; cursor: pointer; letter-spacing: 0.2px;
+        }
+        .ll-menu-btn-primary { background: linear-gradient(135deg, var(--brass), var(--brass-2)); color: var(--ink); border: none; font-size: 16.5px; padding: 17px; }
+        .ll-menu-footnote { text-align: center; font-size: 11px; opacity: 0.45; margin-top: 10px; line-height: 1.5; }
+
+        .ll-notes-screen, .ll-settings-screen { padding: 6px 2px 20px; }
+        .ll-notes-title { font-family: 'Fraunces', serif; font-weight: 700; font-size: 19px; color: var(--brass-2); margin-bottom: 8px; }
+        .ll-notes-hint { font-size: 12.5px; opacity: 0.65; line-height: 1.5; margin-bottom: 12px; }
+        .ll-notes-textarea {
+          width: 100%; min-height: 260px; border-radius: 12px; border: 1.5px solid rgba(201,162,39,0.3);
+          background: rgba(255,255,255,0.05); color: var(--parchment); padding: 14px; font-size: 14.5px;
+          font-family: 'Inter', sans-serif; line-height: 1.6; resize: vertical;
+        }
+        .ll-notes-textarea:focus { outline: 2px solid var(--brass); outline-offset: 1px; }
+        .ll-notes-count { text-align: right; font-size: 11px; opacity: 0.5; margin-top: 6px; font-family: 'IBM Plex Mono', monospace; }
+
+        .ll-settings-row {
+          display: flex; justify-content: space-between; align-items: center; gap: 12px;
+          padding: 14px 0; border-bottom: 1px solid rgba(201,162,39,0.15);
+        }
+        .ll-settings-label { font-weight: 600; font-size: 14px; }
+        .ll-settings-sub { font-size: 11.5px; opacity: 0.6; margin-top: 2px; }
+        .ll-disclaimer { font-size: 11.5px; opacity: 0.55; line-height: 1.6; margin-top: 18px; }
+
+        .ll-footer-row { display:flex; justify-content: space-between; align-items:center; margin-top: 14px; font-size: 11.5px; opacity: 0.55; }
+        .ll-reset-btn { background: none; border: none; color: inherit; text-decoration: underline; cursor: pointer; font-size: 11.5px; opacity: 0.7; }
+      `}</style>
+
+      <div className="ll-wrap">
+        <div className="ll-header">
+          <div className="ll-brand">Ledger Legends<span>AAT Level 3 &amp; 4 Practice</span></div>
+          <div className="ll-header-actions">
+            {view !== "menu" && <button className="ll-nav-btn" onClick={() => setView("menu")}>🏠 Menu</button>}
+            <button className="ll-sound-btn" onClick={() => setSoundOn(s => !s)}>{soundOn ? "🔊" : "🔇"}</button>
+          </div>
+        </div>
+
+        {view === "menu" && (
+          <div className="ll-menu-screen">
+            <div className="ll-menu-hero">
+              <div className="ll-menu-hero-emoji">📒</div>
+              <div className="ll-menu-title">Welcome back</div>
+              <div className="ll-menu-tagline">Lv.{level} — {title} · {coins} coins · {accuracy}% accuracy so far</div>
+            </div>
+            <button className="ll-menu-btn ll-menu-btn-primary" onClick={() => setView("game")}>
+              ▶ {answered > 0 ? "Continue practising" : "Start practising"}
+            </button>
+            <button className="ll-menu-btn" onClick={() => setView("notes")}>📝 Notes</button>
+            <button className="ll-menu-btn" onClick={() => setView("settings")}>⚙️ Settings</button>
+            <div className="ll-menu-footnote">Unofficial AAT Level 3 &amp; 4 practice game — not affiliated with or endorsed by AAT.</div>
+          </div>
+        )}
+
+        {view === "notes" && (
+          <div className="ll-notes-screen">
+            <div className="ll-notes-title">📝 Notes</div>
+            <div className="ll-notes-hint">Jot down anything worth remembering — a formula, a mix-up you keep making, a reminder for exam day. Saved automatically as you type.</div>
+            <textarea
+              className="ll-notes-textarea"
+              value={notes}
+              onChange={(e) => handleNotesChange(e.target.value)}
+              placeholder="e.g. Always double-check net vs gross before doing a VAT calc..."
+            />
+            <div className="ll-notes-count">{notes.length} characters</div>
+          </div>
+        )}
+
+        {view === "settings" && (
+          <div className="ll-settings-screen">
+            <div className="ll-notes-title">⚙️ Settings</div>
+            <div className="ll-settings-row">
+              <div>
+                <div className="ll-settings-label">Sound effects</div>
+                <div className="ll-settings-sub">Little chimes on correct answers and level-ups.</div>
+              </div>
+              <button className="ll-sound-btn" onClick={() => setSoundOn(s => !s)}>{soundOn ? "🔊 On" : "🔇 Off"}</button>
+            </div>
+            <div className="ll-settings-row">
+              <div>
+                <div className="ll-settings-label">Progress</div>
+                <div className="ll-settings-sub">{answered} cases handled · {correctCount} correct · saved on this device.</div>
+              </div>
+              <button className="ll-reset-btn" onClick={resetProgress}>Reset progress</button>
+            </div>
+            <div className="ll-disclaimer">
+              Ledger Legends is a fan-made practice game to help with AAT Level 3 &amp; 4 revision. It isn't official AAT material and isn't affiliated with or endorsed by AAT — always check anything important against your official study texts before your exam.
+            </div>
+          </div>
+        )}
+
+        {view === "game" && (<>
+        <div className="ll-statbar">
+          <div className="ll-stat"><div className="ll-stat-label">Coins</div><div className="ll-stat-value">{coins}</div></div>
+          <div className="ll-stat"><div className="ll-stat-label">Streak</div><div className="ll-stat-value">{streak}🔥</div></div>
+          <div className="ll-stat"><div className="ll-stat-label">Accuracy</div><div className="ll-stat-value">{accuracy}%</div></div>
+          <div className="ll-stat"><div className="ll-stat-label">Best streak</div><div className="ll-stat-value">{bestStreak}</div></div>
+        </div>
+
+        <div className="ll-xpbar-row">
+          <div className="ll-title">Lv.{level} — {title}</div>
+          <div className="ll-xpbar-track"><div className="ll-xpbar-fill" style={{ width: `${Math.min(100, (xp / xpToNext) * 100)}%` }} /></div>
+          <div className="ll-xp-text">{xp}/{xpToNext} XP</div>
+        </div>
+
+        {!tier2Unlocked && (
+          <div style={{ fontSize: 12, opacity: 0.6, marginBottom: 10, textAlign: "center" }}>
+            Reach Level 4 to unlock Level 4 clients (ratios, budgeting, control accounts...)
+          </div>
+        )}
+
+        {question && (
+          <div className="ll-card">
+            {answerState !== "answering" && (
+              <div className={`ll-stamp ${answerState}`}>{answerState === "correct" ? "Approved" : "Queried"}</div>
+            )}
+            <div className="ll-client-row">
+              <div className="ll-client-name">{client}</div>
+              <div className="ll-unit-tag">{question.unit}</div>
+            </div>
+            <div className="ll-topic">{question.topic}</div>
+            <div className="ll-prompt">{question.prompt}</div>
+
+            {question.type === "mc" && (
+              <div className="ll-options">
+                {question.options.map((opt, idx) => {
+                  let cls = "ll-option";
+                  if (answerState !== "answering") {
+                    if (idx === question.correctIndex) cls += " correct";
+                    else if (idx === selected) cls += " incorrect";
+                  }
+                  return (
+                    <button key={idx} className={cls} disabled={answerState !== "answering"} onClick={() => submitMc(idx)}>
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {question.type === "numeric" && (
+              <div>
+                <div className="ll-numeric-row">
+                  <input
+                    className={`ll-numeric-input ${numericError ? "ll-shake" : ""}`}
+                    type="number"
+                    inputMode="decimal"
+                    placeholder="Your answer"
+                    value={numericInput}
+                    disabled={answerState !== "answering"}
+                    onChange={(e) => { setNumericInput(e.target.value); setNumericError(false); }}
+                    onKeyDown={(e) => { if (e.key === "Enter") submitNumeric(); }}
+                  />
+                  <span className="ll-numeric-suffix">{question.suffix}</span>
+                  <button className="ll-submit-btn" disabled={answerState !== "answering"} onClick={submitNumeric}>
+                    Submit
+                  </button>
+                </div>
+                {numericError && <div className="ll-field-error">Type an answer before you submit it — even a rough guess is fine.</div>}
+              </div>
+            )}
+
+            {answerState !== "answering" && (
+              <>
+                <div className="ll-explain">
+                  {answerState === "incorrect" && question.type === "numeric" && (
+                    <div style={{ marginBottom: 6, fontWeight: 600 }}>
+                      Correct answer: {question.correctValue}{question.suffix === "£" ? "" : question.suffix}
+                    </div>
+                  )}
+                  {question.explanation}
+                </div>
+                <button className="ll-next-btn" onClick={nextClient}>Next client →</button>
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="ll-log">
+          <div className="ll-log-title">Recent cases</div>
+          {log.length === 0 && <div style={{ fontSize: 12, opacity: 0.5 }}>No clients seen yet — solve your first case above.</div>}
+          {log.map((entry, i) => (
+            <div className="ll-log-row" key={i}>
+              <span>{entry.client} — {entry.topic}</span>
+              <span className={entry.ok ? "ll-log-ok" : "ll-log-bad"}>{entry.ok ? "✓ Approved" : "✗ Queried"}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="ll-section">
+          <button className="ll-section-header" onClick={() => setShowTips((s) => !s)}>
+            <span>📌 Where to focus &amp; how to remember it</span>
+            <span className="ll-chevron">{showTips ? "▾" : "▸"}</span>
+          </button>
+          {showTips && (
+            <div className="ll-section-body">
+              {weakTopics.length === 0 && (
+                <div style={{ fontSize: 12.5, opacity: 0.6 }}>Answer a few clients on each topic and I'll show you where to focus, with memory tips and real-world examples.</div>
+              )}
+              {weakTopics.map((t) => {
+                const tip = TOPIC_TIPS[t.topic];
+                if (!tip) return null;
+                return (
+                  <div className="ll-tip-card" key={t.topic}>
+                    <div className="ll-tip-head">
+                      <span className="ll-tip-topic">{t.topic}</span>
+                      <span className={`ll-tip-pct ${t.pct < 60 ? "low" : t.pct < 80 ? "mid" : "high"}`}>{t.pct}% ({t.correct}/{t.total})</span>
+                    </div>
+                    <div className="ll-tip-line"><b>Remember it:</b> {tip.mnemonic}</div>
+                    <div className="ll-tip-line"><b>In real life:</b> {tip.funny}</div>
+                    <div className="ll-tip-line"><b>Actually happened:</b> {tip.realWorld}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="ll-section">
+          <button className="ll-section-header" onClick={() => setShowBreakdown((s) => !s)}>
+            <span>📊 Full exam breakdown</span>
+            <span className="ll-chevron">{showBreakdown ? "▾" : "▸"}</span>
+          </button>
+          {showBreakdown && (
+            <div className="ll-section-body">
+              {EXAM_STRUCTURE.map((exam) => (
+                <div key={exam.exam} className="ll-exam-block">
+                  <div className="ll-exam-title">{exam.exam}</div>
+                  {exam.units.map((u) => (
+                    <div key={u.unit} className="ll-unit-block">
+                      <div className="ll-unit-name">{u.unit}</div>
+                      {u.topics.map((topic) => {
+                        const s = topicStats[topic];
+                        const pct = s && s.total > 0 ? Math.round((s.correct / s.total) * 100) : null;
+                        return (
+                          <div key={topic} className="ll-breakdown-row">
+                            <span>{topic}</span>
+                            <span className="ll-breakdown-right">
+                              {pct === null ? (
+                                <span style={{ opacity: 0.45 }}>Not attempted</span>
+                              ) : (
+                                <>
+                                  <span className="ll-breakdown-bar-track"><span className="ll-breakdown-bar-fill" style={{ width: `${pct}%` }} /></span>
+                                  <span className="ll-breakdown-pct">{pct}% ({s.correct}/{s.total})</span>
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="ll-office">
+          <div className="ll-office-title">Office upgrades ({coins} coins available)</div>
+          <div className="ll-office-grid">
+            {UPGRADES.map((u) => {
+              const isOwned = owned.includes(u.id);
+              const canAfford = coins >= u.cost;
+              return (
+                <button
+                  key={u.id}
+                  className={`ll-office-item ${isOwned ? "owned" : ""} ${!isOwned && !canAfford ? "locked" : ""}`}
+                  disabled={isOwned}
+                  onClick={() => buyUpgrade(u)}
+                >
+                  <span className="ll-office-emoji">{u.emoji}</span>
+                  <span>{u.label}</span>
+                  <span style={{ opacity: 0.6 }}>{isOwned ? "Owned" : `${u.cost}c`}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="ll-footer-row">
+          <span>{answered} cases handled · {correctCount} correct</span>
+          <button className="ll-reset-btn" onClick={() => setView("settings")}>Settings</button>
+        </div>
+        </>)}
+      </div>
+
+      {toast && <div className="ll-toast">{toast}</div>}
+
+      {showLevelUp && (
+        <div className="ll-levelup">
+          <div className="ll-levelup-card">
+            <div style={{ fontSize: 34 }}>🎉</div>
+            <h2>Level {level}!</h2>
+            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 13 }}>You're now a {title}</div>
+            {level === 4 && <div style={{ marginTop: 8, fontWeight: 600, fontSize: 13 }}>Level 4 clients unlocked</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<LedgerLegends />);
+
+</script>
+</body>
+</html>
